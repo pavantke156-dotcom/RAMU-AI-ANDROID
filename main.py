@@ -1,4 +1,4 @@
-__version__ = "13.0.0"
+__version__ = "14.0.0"
 
 from kivy.app import App
 from kivy.lang import Builder
@@ -14,12 +14,14 @@ ANDROID = False
 try:
     from android.permissions import request_permissions, Permission
     from android import activity
+    from android.runnable import run_on_ui_thread
     from jnius import autoclass, PythonJavaClass, java_method
     ANDROID = True
 except Exception:
     request_permissions = None
     Permission = None
     activity = None
+    run_on_ui_thread = None
     autoclass = None
     PythonJavaClass = None
     java_method = None
@@ -144,7 +146,7 @@ KV = r"""
             font_size: "25sp"
             halign: "left"
         Label:
-            text: "PERSONAL AI  /  V12"
+            text: "PERSONAL AI  /  V14"
             color: 0.35, 0.75, 0.86, 1
             font_size: "10sp"
             halign: "right"
@@ -328,6 +330,7 @@ class RamuRoot(BoxLayout):
         self.status = messages.get(int(error), "VOICE RECOGNITION ERROR")
         self.system_state = "STANDBY"
 
+    @run_on_ui_thread
     def _start_custom_recognition(self):
         try:
             PythonActivity = autoclass("org.kivy.android.PythonActivity")
@@ -376,7 +379,7 @@ class RamuRoot(BoxLayout):
         self.ids.message.text = phrase
 
 
-class RamuV12App(App):
+class RamuV14App(App):
     def build(self):
         self.title = "RAMU AI - JARVIS MODE"
         Window.clearcolor = (0.008, 0.018, 0.045, 1)
@@ -385,6 +388,7 @@ class RamuV12App(App):
         self.root_widget = RamuRoot()
         return self.root_widget
 
+    @run_on_ui_thread
     def on_stop(self):
         try:
             if self.root_widget._speech_recognizer is not None:
@@ -394,4 +398,4 @@ class RamuV12App(App):
 
 
 if __name__ == "__main__":
-    RamuV12App().run()
+    RamuV14App().run()
