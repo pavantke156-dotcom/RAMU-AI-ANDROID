@@ -1,4 +1,4 @@
-__version__ = "14.0.0"
+__version__ = "15.0.0"
 
 from kivy.app import App
 from kivy.lang import Builder
@@ -9,6 +9,10 @@ from kivy.core.window import Window
 from kivy.clock import Clock
 from kivy.graphics import Color, Ellipse, Line, Rectangle
 from kivy.metrics import dp
+import re
+import ast
+import operator
+from datetime import datetime
 
 ANDROID = False
 try:
@@ -77,8 +81,22 @@ if ANDROID:
         @java_method('(ILandroid/os/Bundle;)V')
         def onEvent(self, eventType, params):
             pass
+
+    class RamuTTSInitListener(PythonJavaClass):
+        __javainterfaces__ = ['android/speech/tts/TextToSpeech$OnInitListener']
+        __javacontext__ = 'app'
+
+        def __init__(self, owner):
+            super().__init__()
+            self.owner = owner
+
+        @java_method('(I)V')
+        def onInit(self, status):
+            Clock.schedule_once(lambda dt: self.owner._tts_ready(status), 0)
+
 else:
     RamuRecognitionListener = None
+    RamuTTSInitListener = None
 
 KV = r"""
 #:import dp kivy.metrics.dp
@@ -146,7 +164,7 @@ KV = r"""
             font_size: "25sp"
             halign: "left"
         Label:
-            text: "PERSONAL AI  /  V14"
+            text: "PERSONAL AI  /  V15"
             color: 0.35, 0.75, 0.86, 1
             font_size: "10sp"
             halign: "right"
@@ -176,7 +194,7 @@ KV = r"""
         height: dp(66)
         spacing: dp(7)
         Label:
-            text: "SYSTEM\\n" + root.system_state
+            text: "SYSTEM\n" + root.system_state
             color: 0.35, 0.82, 0.94, 1
             font_size: "11sp"
             canvas.before:
@@ -187,7 +205,7 @@ KV = r"""
                     size: self.size
                     radius: [dp(8)]
         Label:
-            text: "PRIVACY\\n" + root.privacy_state
+            text: "PRIVACY\n" + root.privacy_state
             color: 0.35, 1, 0.78, 1
             font_size: "11sp"
             canvas.before:
@@ -275,8 +293,8 @@ class RamuRoot(BoxLayout):
     system_state = StringProperty("STANDBY")
     privacy_state = StringProperty("LOCAL MODE")
     chat_text = StringProperty(
-        "RAMU: Welcome back. JARVIS interface initialized.\\n"
-        "RAMU: Custom RAMU listening interface enabled in this build.\\n"
+        "RAMU: Welcome back. JARVIS interface initialized.\n"
+        "RAMU: Custom RAMU listening interface enabled in this build.\n"
         "RAMU: Offline task execution and spoken AI replies are upcoming features."
     )
 
@@ -284,15 +302,114 @@ class RamuRoot(BoxLayout):
         super().__init__(**kwargs)
         self._speech_recognizer = None
         self._recognition_listener = None
+        self._tts = None
+        self._tts_listener = None
+        self._tts_available = False
+        if ANDROID:
+            Clock.schedule_once(lambda dt: self._initialize_tts(), 1)
 
     def send_text(self, message):
         message = (message or "").strip()
         if not message:
             return
-        self.chat_text += "\\n\\nYOU: " + message
-        self.chat_text += "\\nRAMU: Command received. The task engine will be added in a later version."
-        self.status = "COMMAND RECEIVED"
+        self.chat_text += "\n\nYOU: " + message
+        reply = self.handle_offline_command(message)
+        self.chat_text += "\nRAMU: " + reply
+        self.status = "COMMAND COMPLETED"
         self.system_state = "READY"
+        self.speak_reply(reply)
+
+    def handle_offline_command(self, message):
+        text = message.strip().lower()
+        now = datetime.now()
+
+        if any(word in text for word in ("time", "ಸಮಯ", "ಗಂಟೆ")):
+            return "The time is " + now.strftime("%I:%M %p") + "."
+
+        if any(word in text for word in ("date", "today", "ದಿನಾಂಕ", "ಇವತ್ತು", "ಇಂದು")):
+            return "Today is " + now.strftime("%A, %d %B %Y") + "."
+
+        if text in ("hi", "hello", "hey", "ನಮಸ್ಕಾರ", "ಹಲೋ") or text.startswith(("hello ", "hi ")):
+            return "Hello! I am Ramu. How can I help you?"
+
+        if "how are you" in text or "ಹೇಗಿದ್ದೀಯ" in text:
+            return "I am operating normally. Thank you for asking."
+
+        if text.startswith(("calculate ", "what is ", "ನ ಲೆಕ್ಕ", "ಲೆಕ್ಕ")):
+            candidate = text
+            for prefix in ("calculate", "what is"):
+                if candidate.startswith(prefix):
+                    candidate = candidate[len(prefix):].strip()
+            candidate = candidate.replace("×", "*").replace("÷", "/")
+            candidate = candidate.replace(" plus ", "+").replace(" minus ", "-")
+            candidate = candidate.replace(" multiplied by ", "*").replace(" times ", "*")
+            candidate = candidate.replace(" divided by ", "/")
+            if re.fullmatch(r"[0-9.()+*/% \-]+", candidate):
+                try:
+                    value = self._safe_calculate(candidate)
+                    return "The answer is " + str(value) + "."
+                except Exception:
+                    return "I could not calculate that. Please check the expression."
+
+        if re.fullmatch(r"[0-9.()+*/% \-]+", text):
+            try:
+                return "The answer is " + str(self._safe_calculate(text)) + "."
+            except Exception:
+                return "I could not calculate that. Please check the expression."
+
+        return "I can currently help offline with time, date, simple calculations, and greetings."
+
+    def _safe_calculate(self, expression):
+        allowed = {
+            ast.Add: operator.add, ast.Sub: operator.sub,
+            ast.Mult: operator.mul, ast.Div: operator.truediv,
+            ast.Mod: operator.mod, ast.USub: operator.neg,
+            ast.UAdd: operator.pos
+        }
+        def evaluate(node):
+            if isinstance(node, ast.Expression):
+                return evaluate(node.body)
+            if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)):
+                return node.value
+            if isinstance(node, ast.BinOp) and type(node.op) in allowed:
+                return allowed[type(node.op)](evaluate(node.left), evaluate(node.right))
+            if isinstance(node, ast.UnaryOp) and type(node.op) in allowed:
+                return allowed[type(node.op)](evaluate(node.operand))
+            raise ValueError("Unsupported expression")
+        tree = ast.parse(expression, mode="eval")
+        result = evaluate(tree)
+        if isinstance(result, float) and result.is_integer():
+            return int(result)
+        return round(result, 6)
+
+    def _initialize_tts(self):
+        if not ANDROID or self._tts is not None:
+            return
+        try:
+            PythonActivity = autoclass("org.kivy.android.PythonActivity")
+            TextToSpeech = autoclass("android.speech.tts.TextToSpeech")
+            self._tts_listener = RamuTTSInitListener(self)
+            self._tts = TextToSpeech(PythonActivity.mActivity, self._tts_listener)
+        except Exception:
+            self._tts_available = False
+
+    def _tts_ready(self, status):
+        try:
+            TextToSpeech = autoclass("android.speech.tts.TextToSpeech")
+            self._tts_available = (int(status) == int(TextToSpeech.SUCCESS))
+            if self._tts_available:
+                self._tts.setSpeechRate(0.92)
+        except Exception:
+            self._tts_available = False
+
+    @run_on_ui_thread
+    def speak_reply(self, reply):
+        if not ANDROID or self._tts is None or not self._tts_available:
+            return
+        try:
+            self._tts.speak(reply, 0, None, "ramu_reply")
+        except Exception:
+            pass
 
     def start_voice_input(self):
         if not ANDROID:
@@ -372,14 +489,16 @@ class RamuRoot(BoxLayout):
             self.status = "NO SPEECH RECOGNIZED"
             self.system_state = "STANDBY"
             return
-        self.chat_text += "\\n\\nYOU (VOICE): " + phrase
-        self.chat_text += "\\nRAMU: I recognized your speech. Task execution and spoken replies are next."
-        self.status = "SPEECH RECOGNIZED"
+        self.chat_text += "\n\nYOU (VOICE): " + phrase
+        reply = self.handle_offline_command(phrase)
+        self.chat_text += "\nRAMU: " + reply
+        self.status = "COMMAND COMPLETED"
         self.system_state = "READY"
         self.ids.message.text = phrase
+        self.speak_reply(reply)
 
 
-class RamuV14App(App):
+class RamuV15App(App):
     def build(self):
         self.title = "RAMU AI - JARVIS MODE"
         Window.clearcolor = (0.008, 0.018, 0.045, 1)
@@ -393,9 +512,13 @@ class RamuV14App(App):
         try:
             if self.root_widget._speech_recognizer is not None:
                 self.root_widget._speech_recognizer.destroy()
+            if self.root_widget._tts is not None:
+                self.root_widget._tts.stop()
+                self.root_widget._tts.shutdown()
         except Exception:
             pass
 
 
 if __name__ == "__main__":
-    RamuV14App().run()
+    RamuV15App().run()
+            
