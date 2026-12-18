@@ -13,6 +13,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-22.04
+    timeout-minutes: 90
 
     steps:
       - name: Checkout repository
@@ -35,20 +36,16 @@ jobs:
           sudo apt-get install -y \
             git zip unzip \
             autoconf libtool pkg-config \
-            zlib1g-dev libncurses5-dev \
-            libffi-dev libssl-dev \
-            cmake
+            zlib1g-dev libncurses5-dev libncursesw5-dev \
+            libffi-dev libssl-dev cmake \
+            build-essential
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install Android SDK packages
-        run: |
-          yes | sdkmanager --licenses || true
-          sdkmanager --install \
-            "platform-tools" \
-            "platforms;android-35" \
-            "build-tools;35.0.0"
+        uses: android-actions/setup-android@v4
+        with:
+          accept-android-sdk-licenses: true
+          log-accepted-android-sdk-licenses: false
+          packages: 'platform-tools'
 
       - name: Install Buildozer
         run: |
@@ -65,3 +62,5 @@ jobs:
           name: ramu-ai-apk
           path: bin/*.apk
           if-no-files-found: error
+          retention-days: 7
+          
