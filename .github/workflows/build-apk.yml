@@ -36,10 +36,7 @@ jobs:
       - name: Install system dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y \\
-            git zip unzip autoconf libtool pkg-config \\
-            zlib1g-dev libncurses5-dev libffi-dev \\
-            libssl-dev cmake build-essential
+          sudo apt-get install -y git zip unzip autoconf libtool pkg-config zlib1g-dev libncurses5-dev libffi-dev libssl-dev cmake build-essential
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
@@ -57,8 +54,7 @@ jobs:
       - name: Create legacy SDK tools path
         run: |
           mkdir -p "$ANDROID_HOME/tools/bin"
-          ln -sf "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \\
-            "$ANDROID_HOME/tools/bin/sdkmanager"
+          ln -sf "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "$ANDROID_HOME/tools/bin/sdkmanager"
 
       - name: Install Buildozer
         run: |
@@ -70,15 +66,12 @@ jobs:
           set -e
           P4A_DIR="$GITHUB_WORKSPACE/.buildozer/android/platform/python-for-android"
           mkdir -p "$(dirname "$P4A_DIR")"
-
           for attempt in 1 2 3 4 5; do
             echo "python-for-android download attempt $attempt of 5"
-            if git clone --depth 1 --branch develop \\
-              https://github.com/kivy/python-for-android.git "$P4A_DIR"; then
+            if git clone --depth 1 --branch develop https://github.com/kivy/python-for-android.git "$P4A_DIR"; then
               echo "python-for-android downloaded successfully"
               exit 0
             fi
-
             rm -rf "$P4A_DIR"
             if [ "$attempt" -lt 5 ]; then
               WAIT=$((attempt * 20))
@@ -86,13 +79,11 @@ jobs:
               sleep "$WAIT"
             fi
           done
-
           echo "Could not download python-for-android after 5 attempts."
           exit 1
 
       - name: Build Android APK
-        run: |
-          buildozer android debug
+        run: buildozer android debug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
