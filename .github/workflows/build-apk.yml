@@ -58,6 +58,11 @@ jobs:
           python -m pip install --upgrade pip setuptools wheel
           python -m pip install "Cython<3" buildozer
 
+      - name: Set Android SDK path for Buildozer
+        run: |
+          echo "ANDROIDSDK=$ANDROID_HOME" >> $GITHUB_ENV
+          echo "ANDROID_HOME=$ANDROID_HOME" >> $GITHUB_ENV
+
       - name: Build Android APK
         run: |
           buildozer android debug
