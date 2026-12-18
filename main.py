@@ -1,4 +1,4 @@
-__version__ = "15.0.0"
+__version__ = "16.0.0"
 
 from kivy.app import App
 from kivy.lang import Builder
@@ -164,7 +164,7 @@ KV = r"""
             font_size: "25sp"
             halign: "left"
         Label:
-            text: "PERSONAL AI  /  V15"
+            text: "PERSONAL AI  /  V16"
             color: 0.35, 0.75, 0.86, 1
             font_size: "10sp"
             halign: "right"
@@ -305,6 +305,7 @@ class RamuRoot(BoxLayout):
         self._tts = None
         self._tts_listener = None
         self._tts_available = False
+        self._pending_speech = None
         if ANDROID:
             Clock.schedule_once(lambda dt: self._initialize_tts(), 1)
 
@@ -382,6 +383,7 @@ class RamuRoot(BoxLayout):
             return int(result)
         return round(result, 6)
 
+    @run_on_ui_thread
     def _initialize_tts(self):
         if not ANDROID or self._tts is not None:
             return
@@ -393,23 +395,41 @@ class RamuRoot(BoxLayout):
         except Exception:
             self._tts_available = False
 
+    @run_on_ui_thread
     def _tts_ready(self, status):
         try:
             TextToSpeech = autoclass("android.speech.tts.TextToSpeech")
             self._tts_available = (int(status) == int(TextToSpeech.SUCCESS))
             if self._tts_available:
                 self._tts.setSpeechRate(0.92)
-        except Exception:
+                self.status = "VOICE ENGINE READY"
+                if self._pending_speech:
+                    pending = self._pending_speech
+                    self._pending_speech = None
+                    self.speak_reply(pending)
+            else:
+                self.status = "VOICE ENGINE INIT FAILED"
+        except Exception as exc:
             self._tts_available = False
+            self.status = "TTS INIT ERROR: " + str(exc)[:45]
 
     @run_on_ui_thread
     def speak_reply(self, reply):
-        if not ANDROID or self._tts is None or not self._tts_available:
+        if not ANDROID:
+            return
+        if self._tts is None or not self._tts_available:
+            self._pending_speech = reply
+            self.status = "WAITING FOR VOICE ENGINE"
             return
         try:
-            self._tts.speak(reply, 0, None, "ramu_reply")
-        except Exception:
-            pass
+            TextToSpeech = autoclass("android.speech.tts.TextToSpeech")
+            result = self._tts.speak(reply, TextToSpeech.QUEUE_FLUSH, None, "ramu_reply")
+            if int(result) == int(TextToSpeech.ERROR):
+                self.status = "VOICE OUTPUT ERROR"
+            else:
+                self.status = "RAMU SPEAKING"
+        except Exception as exc:
+            self.status = "SPEAK ERROR: " + str(exc)[:45]
 
     def start_voice_input(self):
         if not ANDROID:
@@ -498,7 +518,7 @@ class RamuRoot(BoxLayout):
         self.speak_reply(reply)
 
 
-class RamuV15App(App):
+class RamuV16App(App):
     def build(self):
         self.title = "RAMU AI - JARVIS MODE"
         Window.clearcolor = (0.008, 0.018, 0.045, 1)
@@ -520,5 +540,5 @@ class RamuV15App(App):
 
 
 if __name__ == "__main__":
-    RamuV15App().run()
-            
+    RamuV16App().run()
+    
