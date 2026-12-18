@@ -1,4 +1,4 @@
-__version__ = "16.0.0"
+__version__ = "17.0.0"
 
 from kivy.app import App
 from kivy.lang import Builder
@@ -164,7 +164,7 @@ KV = r"""
             font_size: "25sp"
             halign: "left"
         Label:
-            text: "PERSONAL AI  /  V16"
+            text: "PERSONAL AI  /  V17"
             color: 0.35, 0.75, 0.86, 1
             font_size: "10sp"
             halign: "right"
@@ -423,7 +423,14 @@ class RamuRoot(BoxLayout):
             return
         try:
             TextToSpeech = autoclass("android.speech.tts.TextToSpeech")
-            result = self._tts.speak(reply, TextToSpeech.QUEUE_FLUSH, None, "ramu_reply")
+            Bundle = autoclass("android.os.Bundle")
+            speech_params = Bundle()
+            result = self._tts.speak(
+                str(reply),
+                int(TextToSpeech.QUEUE_FLUSH),
+                speech_params,
+                "ramu_reply"
+            )
             if int(result) == int(TextToSpeech.ERROR):
                 self.status = "VOICE OUTPUT ERROR"
             else:
@@ -518,7 +525,7 @@ class RamuRoot(BoxLayout):
         self.speak_reply(reply)
 
 
-class RamuV16App(App):
+class RamuV17App(App):
     def build(self):
         self.title = "RAMU AI - JARVIS MODE"
         Window.clearcolor = (0.008, 0.018, 0.045, 1)
@@ -540,5 +547,5 @@ class RamuV16App(App):
 
 
 if __name__ == "__main__":
-    RamuV16App().run()
-    
+    RamuV17App().run()
+                                
