@@ -32,11 +32,12 @@ jobs:
       - name: Install system dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y \
-            git zip unzip \
-            autoconf libtool pkg-config \
-            zlib1g-dev libncurses5-dev \
-            libffi-dev libssl-dev cmake
+          sudo apt-get install -y git zip unzip autoconf libtool pkg-config zlib1g-dev libncurses5-dev libffi-dev libssl-dev cmake
+
+      - name: Install stable Android SDK packages
+        run: |
+          mkdir -p "$HOME/.buildozer/android/platform/android-sdk"
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$HOME/.buildozer/android/platform/android-sdk" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
       - name: Install Buildozer
         run: |
@@ -44,7 +45,8 @@ jobs:
           python -m pip install "Cython<3" buildozer
 
       - name: Build Android APK
-        run: buildozer android debug
+        run: |
+          buildozer android debug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
@@ -52,4 +54,3 @@ jobs:
           name: ramu-ai-apk
           path: bin/*.apk
           if-no-files-found: error
-          
