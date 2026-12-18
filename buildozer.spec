@@ -14,7 +14,7 @@ fullscreen = 0
 
 android.permissions = INTERNET,RECORD_AUDIO,MODIFY_AUDIO_SETTINGS
 android.api = 35
-android.minapi = 23
+android.minapi = 24
 android.build_tools_version = 35.0.0
 android.archs = arm64-v8a
 android.allow_backup = True
