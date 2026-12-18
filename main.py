@@ -1,4 +1,4 @@
-__version__ = "17.0.0"
+__version__ = "18.0.0"
 
 from kivy.app import App
 from kivy.lang import Builder
@@ -164,7 +164,7 @@ KV = r"""
             font_size: "25sp"
             halign: "left"
         Label:
-            text: "PERSONAL AI  /  V17"
+            text: "PERSONAL AI  /  V18"
             color: 0.35, 0.75, 0.86, 1
             font_size: "10sp"
             halign: "right"
@@ -401,7 +401,8 @@ class RamuRoot(BoxLayout):
             TextToSpeech = autoclass("android.speech.tts.TextToSpeech")
             self._tts_available = (int(status) == int(TextToSpeech.SUCCESS))
             if self._tts_available:
-                self._tts.setSpeechRate(0.92)
+                self._tts.setSpeechRate(0.88)
+                self._tts.setPitch(0.82)
                 self.status = "VOICE ENGINE READY"
                 if self._pending_speech:
                     pending = self._pending_speech
@@ -423,13 +424,15 @@ class RamuRoot(BoxLayout):
             return
         try:
             TextToSpeech = autoclass("android.speech.tts.TextToSpeech")
-            Bundle = autoclass("android.os.Bundle")
-            speech_params = Bundle()
+            JavaString = autoclass("java.lang.String")
+            HashMap = autoclass("java.util.HashMap")
+            speech_params = HashMap()
+            # Use Android's legacy three-argument overload. Pyjnius resolves
+            # this overload more reliably than the newer Bundle signature.
             result = self._tts.speak(
-                str(reply),
+                JavaString(str(reply)),
                 int(TextToSpeech.QUEUE_FLUSH),
-                speech_params,
-                "ramu_reply"
+                speech_params
             )
             if int(result) == int(TextToSpeech.ERROR):
                 self.status = "VOICE OUTPUT ERROR"
@@ -525,7 +528,7 @@ class RamuRoot(BoxLayout):
         self.speak_reply(reply)
 
 
-class RamuV17App(App):
+class RamuV18App(App):
     def build(self):
         self.title = "RAMU AI - JARVIS MODE"
         Window.clearcolor = (0.008, 0.018, 0.045, 1)
@@ -547,5 +550,5 @@ class RamuV17App(App):
 
 
 if __name__ == "__main__":
-    RamuV17App().run()
-                                
+    RamuV18App().run()
+    
