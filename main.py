@@ -1,4 +1,4 @@
-__version__ = "18.0.0"
+__version__ = "19.0.0"
 
 from kivy.app import App
 from kivy.lang import Builder
@@ -164,7 +164,7 @@ KV = r"""
             font_size: "25sp"
             halign: "left"
         Label:
-            text: "PERSONAL AI  /  V18"
+            text: "PERSONAL AI  /  V19"
             color: 0.35, 0.75, 0.86, 1
             font_size: "10sp"
             halign: "right"
@@ -251,6 +251,14 @@ KV = r"""
         cursor_color: 0.1, 0.9, 1, 1
         hint_text_color: 0.35, 0.62, 0.72, 1
 
+    Button:
+        text: root.wake_button_text
+        size_hint_y: None
+        height: dp(42)
+        background_normal: ""
+        background_color: (0.02, 0.48, 0.42, 1) if root.wake_mode_enabled else (0.02, 0.25, 0.38, 1)
+        on_release: root.toggle_wake_word()
+
     BoxLayout:
         size_hint_y: None
         height: dp(48)
@@ -295,7 +303,7 @@ class RamuRoot(BoxLayout):
     chat_text = StringProperty(
         "RAMU: Welcome back. JARVIS interface initialized.\n"
         "RAMU: Custom RAMU listening interface enabled in this build.\n"
-        "RAMU: Offline task execution and spoken AI replies are upcoming features."
+        "RAMU: Say Ramu after enabling wake mode. Wake mode works only while this app is open."
     )
 
     def __init__(self, **kwargs):
@@ -475,7 +483,11 @@ class RamuRoot(BoxLayout):
             7: "NO MATCH FOUND", 8: "RECOGNIZER BUSY", 9: "MICROPHONE PERMISSION ERROR"
         }
         self.status = messages.get(int(error), "VOICE RECOGNITION ERROR")
-        self.system_state = "STANDBY"
+        if self.wake_mode_enabled:
+            self.system_state = "WAKE STANDBY"
+            self._schedule_wake_restart(2.5)
+        else:
+            self.system_state = "STANDBY"
 
     @run_on_ui_thread
     def _start_custom_recognition(self):
@@ -515,6 +527,44 @@ class RamuRoot(BoxLayout):
 
     def on_speech_result(self, phrase):
         phrase = (phrase or "").strip()
+
+        if self.wake_mode_enabled:
+            if not phrase:
+                self.status = "RAMU STANDBY - SAY 'RAMU'"
+                self.system_state = "WAKE STANDBY"
+                self._schedule_wake_restart(1.2)
+                return
+
+            if not self.awaiting_command:
+                match = re.search(r"\bramu\b|ರಾಮು", phrase, flags=re.IGNORECASE)
+                if not match:
+                    self.status = "RAMU STANDBY - SAY 'RAMU'"
+                    self.system_state = "WAKE STANDBY"
+                    self._schedule_wake_restart(1.0)
+                    return
+
+                command = (phrase[:match.start()] + " " + phrase[match.end():]).strip(" ,.!?").strip()
+                self.chat_text += "\n\nWAKE WORD: " + phrase
+                if not command:
+                    self.awaiting_command = True
+                    self.status = "RAMU ACTIVATED - SPEAK NOW"
+                    self.system_state = "COMMAND LISTENING"
+                    self._schedule_wake_restart(0.8)
+                    return
+                phrase = command
+            else:
+                self.awaiting_command = False
+
+            self.chat_text += "\nYOU (VOICE): " + phrase
+            reply = self.handle_offline_command(phrase)
+            self.chat_text += "\nRAMU: " + reply
+            self.ids.message.text = phrase
+            self.status = "COMMAND COMPLETED"
+            self.system_state = "RAMU RESPONDING"
+            self.speak_reply(reply)
+            self._schedule_wake_restart(1.8 + min(len(reply) / 13.0, 5.0))
+            return
+
         if not phrase:
             self.status = "NO SPEECH RECOGNIZED"
             self.system_state = "STANDBY"
@@ -528,7 +578,8 @@ class RamuRoot(BoxLayout):
         self.speak_reply(reply)
 
 
-class RamuV18App(App):
+
+class RamuV19App(App):
     def build(self):
         self.title = "RAMU AI - JARVIS MODE"
         Window.clearcolor = (0.008, 0.018, 0.045, 1)
@@ -540,6 +591,9 @@ class RamuV18App(App):
     @run_on_ui_thread
     def on_stop(self):
         try:
+            self.root_widget.wake_mode_enabled = False
+            if self.root_widget._wake_restart_event is not None:
+                self.root_widget._wake_restart_event.cancel()
             if self.root_widget._speech_recognizer is not None:
                 self.root_widget._speech_recognizer.destroy()
             if self.root_widget._tts is not None:
@@ -550,5 +604,4 @@ class RamuV18App(App):
 
 
 if __name__ == "__main__":
-    RamuV18App().run()
-    
+    RamuV19App().run()
