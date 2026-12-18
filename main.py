@@ -1,4 +1,4 @@
-__version__ = "12.0.0"
+__version__ = "13.0.0"
 
 from kivy.app import App
 from kivy.lang import Builder
@@ -14,15 +14,69 @@ ANDROID = False
 try:
     from android.permissions import request_permissions, Permission
     from android import activity
-    from jnius import autoclass
+    from jnius import autoclass, PythonJavaClass, java_method
     ANDROID = True
 except Exception:
     request_permissions = None
     Permission = None
     activity = None
     autoclass = None
+    PythonJavaClass = None
+    java_method = None
 
-REQUEST_SPEECH = 731
+
+if ANDROID:
+    class RamuRecognitionListener(PythonJavaClass):
+        __javainterfaces__ = ['android/speech/RecognitionListener']
+        __javacontext__ = 'app'
+
+        def __init__(self, owner):
+            super().__init__()
+            self.owner = owner
+
+        @java_method('(Landroid/os/Bundle;)V')
+        def onReadyForSpeech(self, params):
+            Clock.schedule_once(lambda dt: self.owner._voice_status("LISTENING... SPEAK NOW"), 0)
+
+        @java_method('()V')
+        def onBeginningOfSpeech(self):
+            Clock.schedule_once(lambda dt: self.owner._voice_status("HEARING YOUR VOICE..."), 0)
+
+        @java_method('(F)V')
+        def onRmsChanged(self, rmsdB):
+            pass
+
+        @java_method('([B)V')
+        def onBufferReceived(self, buffer):
+            pass
+
+        @java_method('()V')
+        def onEndOfSpeech(self):
+            Clock.schedule_once(lambda dt: self.owner._voice_status("PROCESSING SPEECH..."), 0)
+
+        @java_method('(I)V')
+        def onError(self, error):
+            Clock.schedule_once(lambda dt: self.owner._voice_error(error), 0)
+
+        @java_method('(Landroid/os/Bundle;)V')
+        def onResults(self, results):
+            try:
+                SpeechRecognizer = autoclass('android.speech.SpeechRecognizer')
+                items = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                phrase = str(items.get(0)) if items is not None and items.size() > 0 else ''
+            except Exception:
+                phrase = ''
+            Clock.schedule_once(lambda dt: self.owner.on_speech_result(phrase), 0)
+
+        @java_method('(Landroid/os/Bundle;)V')
+        def onPartialResults(self, partialResults):
+            pass
+
+        @java_method('(ILandroid/os/Bundle;)V')
+        def onEvent(self, eventType, params):
+            pass
+else:
+    RamuRecognitionListener = None
 
 KV = r"""
 #:import dp kivy.metrics.dp
@@ -220,13 +274,14 @@ class RamuRoot(BoxLayout):
     privacy_state = StringProperty("LOCAL MODE")
     chat_text = StringProperty(
         "RAMU: Welcome back. JARVIS interface initialized.\\n"
-        "RAMU: Your V11 Android speech input is retained.\\n"
+        "RAMU: Custom RAMU listening interface enabled in this build.\\n"
         "RAMU: Offline task execution and spoken AI replies are upcoming features."
     )
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
-        self._result_handler_registered = False
+        self._speech_recognizer = None
+        self._recognition_listener = None
 
     def send_text(self, message):
         message = (message or "").strip()
@@ -253,45 +308,60 @@ class RamuRoot(BoxLayout):
         if not grants or not all(grants):
             Clock.schedule_once(lambda dt: self._set_status("MICROPHONE PERMISSION REQUIRED"), 0)
             return
-        Clock.schedule_once(lambda dt: self._launch_android_speech_ui(), 0)
+        Clock.schedule_once(lambda dt: self._start_custom_recognition(), 0)
 
     def _set_status(self, value):
         self.status = value
         self.system_state = "STANDBY"
 
-    def _launch_android_speech_ui(self):
+    def _voice_status(self, value):
+        self.status = value
+        self.system_state = "LISTENING"
+
+    def _voice_error(self, error):
+        # Android SpeechRecognizer error codes are reported without opening Google's UI.
+        messages = {
+            1: "NETWORK TIMEOUT", 2: "NETWORK ERROR", 3: "AUDIO ERROR",
+            4: "SERVER ERROR", 5: "CLIENT ERROR", 6: "NO SPEECH DETECTED",
+            7: "NO MATCH FOUND", 8: "RECOGNIZER BUSY", 9: "MICROPHONE PERMISSION ERROR"
+        }
+        self.status = messages.get(int(error), "VOICE RECOGNITION ERROR")
+        self.system_state = "STANDBY"
+
+    def _start_custom_recognition(self):
         try:
+            PythonActivity = autoclass("org.kivy.android.PythonActivity")
+            context = PythonActivity.mActivity
+            SpeechRecognizer = autoclass("android.speech.SpeechRecognizer")
             Intent = autoclass("android.content.Intent")
             RecognizerIntent = autoclass("android.speech.RecognizerIntent")
-            if not self._result_handler_registered:
-                activity.bind(on_activity_result=self._on_activity_result)
-                self._result_handler_registered = True
+
+            if not SpeechRecognizer.isRecognitionAvailable(context):
+                self.status = "NO SPEECH SERVICE AVAILABLE"
+                self.system_state = "STANDBY"
+                return
+
+            if self._speech_recognizer is not None:
+                try:
+                    self._speech_recognizer.destroy()
+                except Exception:
+                    pass
+
+            self._speech_recognizer = SpeechRecognizer.createSpeechRecognizer(context)
+            self._recognition_listener = RamuRecognitionListener(self)
+            self._speech_recognizer.setRecognitionListener(self._recognition_listener)
+
             intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
             intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            intent.putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak in Kannada or English")
+            intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, True)
             intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
-            self.status = "OPENING VOICE INPUT..."
-            PythonActivity = autoclass("org.kivy.android.PythonActivity")
-            PythonActivity.mActivity.startActivityForResult(intent, REQUEST_SPEECH)
+            # No fixed language is forced: the installed recognition service chooses its configured language.
+            self.status = "RAMU VOICE ENGINE STARTING..."
+            self.system_state = "LISTENING"
+            self._speech_recognizer.startListening(intent)
         except Exception as exc:
-            self.status = "VOICE ERROR: " + str(exc)[:85]
+            self.status = "VOICE ENGINE ERROR: " + str(exc)[:65]
             self.system_state = "STANDBY"
-
-    def _on_activity_result(self, request_code, result_code, intent):
-        if int(request_code) != REQUEST_SPEECH:
-            return
-        try:
-            Activity = autoclass("android.app.Activity")
-            if int(result_code) != int(Activity.RESULT_OK) or intent is None:
-                Clock.schedule_once(lambda dt: self._set_status("VOICE INPUT CANCELLED"), 0)
-                return
-            RecognizerIntent = autoclass("android.speech.RecognizerIntent")
-            matches = intent.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
-            phrase = str(matches.get(0)) if matches is not None and matches.size() > 0 else ""
-            Clock.schedule_once(lambda dt: self.on_speech_result(phrase), 0)
-        except Exception as exc:
-            msg = str(exc)
-            Clock.schedule_once(lambda dt: self._set_status("SPEECH RESULT ERROR: " + msg[:70]), 0)
 
     def on_speech_result(self, phrase):
         phrase = (phrase or "").strip()
@@ -312,7 +382,15 @@ class RamuV12App(App):
         Window.clearcolor = (0.008, 0.018, 0.045, 1)
         Window.softinput_mode = "below_target"
         Builder.load_string(KV)
-        return RamuRoot()
+        self.root_widget = RamuRoot()
+        return self.root_widget
+
+    def on_stop(self):
+        try:
+            if self.root_widget._speech_recognizer is not None:
+                self.root_widget._speech_recognizer.destroy()
+        except Exception:
+            pass
 
 
 if __name__ == "__main__":
